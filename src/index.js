@@ -87,7 +87,13 @@ client.on(Events.InteractionCreate, async (interaction) => {
       const cmd = registry.get(interaction.commandName);
       if (!cmd) return;
       if (!interaction.inCachedGuild()) {
-        return interaction.reply({ content: 'Use me inside a server.', flags: MessageFlags.Ephemeral });
+        // In a server but the bot user isn't a member: the app was added with commands only
+        // (e.g. via the "Add App" button / user install). It can't join voice without being in the server.
+        const invite = `https://discord.com/oauth2/authorize?client_id=${client.user.id}&scope=bot+applications.commands&permissions=3230720`;
+        const content = interaction.guildId
+          ? `I'm not fully added to this server yet, so I can't join voice here.\nAsk someone with **Manage Server** to add me with this link: ${invite}`
+          : `I only work inside servers. Add me to one with this link: ${invite}`;
+        return interaction.reply({ content, flags: MessageFlags.Ephemeral });
       }
       log.debug(`/${interaction.commandName} by ${interaction.user.tag} in ${interaction.guild.name}`);
       await cmd.execute(interaction);
