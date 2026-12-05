@@ -1,5 +1,6 @@
 // Drives the real GuildPlayer (queue, seek, filters, loop, previous, skip, autoplay, stop)
 // through the real @discordjs/voice audio pipeline — only the Discord connection is faked.
+import './test-env.js'; // must be first: keeps test data out of the real data/ folder
 import { AudioPlayerStatus, NoSubscriberBehavior } from '@discordjs/voice';
 import { prepareBinaries } from '../src/music/binaries.js';
 import { GuildPlayer, LoopMode } from '../src/music/GuildPlayer.js';
@@ -218,6 +219,15 @@ await step('Autoplay finds a related song when queue runs out', async () => {
   await waitFor(() => player.current && player.current.id !== b.id && playing(), 60_000, 'autoplay track');
   if (player.current.requester?.name !== 'Autoplay') throw new Error('not marked as autoplay');
   return player.current.title;
+});
+
+await step('Listening stats were recorded for /wrapped', async () => {
+  const { summarize, monthKey } = await import('../src/storage/stats.js');
+  const s = summarize('test', [monthKey()]);
+  // The test only plays ~25-30s of real audio in total (it seeks to song ends a lot); stats tick every 5s.
+  if (s.seconds < 15) throw new Error(`only ${s.seconds}s of listening recorded`);
+  if (s.skips < 1) throw new Error('the skipped song was not recorded as a skip');
+  return `${s.seconds}s of music time, ${s.plays} play(s), ${s.skips} skip(s)`;
 });
 
 await step('Stop clears everything', async () => {

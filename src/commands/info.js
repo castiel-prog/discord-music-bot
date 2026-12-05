@@ -65,7 +65,8 @@ const SECTIONS = [
   ['▶️ Playback', ['play', 'search', 'pause', 'resume', 'skip', 'previous', 'replay', 'seek', 'stop', 'join', 'leave']],
   ['📜 Queue', ['queue', 'nowplaying', 'jump', 'remove', 'move', 'shuffle', 'clear', 'dedupe', 'loop', 'history']],
   ['🎛️ Sound & settings', ['volume', 'filter', 'autoplay', '247']],
-  ['💾 Your playlists', ['playlist']],
+  ['💾 Playlists', ['playlist', 'serverplaylist']],
+  ['📊 Stats', ['wrapped', 'wrapped-autopost']],
   ['ℹ️ Info', ['lyrics', 'help']],
 ];
 
@@ -74,7 +75,7 @@ function helpLines(cmd) {
   const json = cmd.data.toJSON();
   const subs = (json.options ?? []).filter((o) => o.type === 1);
   if (!subs.length) return [`\`/${json.name}\` — ${json.description}`];
-  return subs.map((s) => `\`/${json.name} ${s.name}\` — ${s.description}`);
+  return [`\`/${json.name}\` ${subs.map((s) => s.name).join(' · ')} — ${json.description}`];
 }
 
 export function buildHelp(registry) {

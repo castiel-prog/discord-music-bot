@@ -11,6 +11,8 @@ import { commands as queueCommands } from './commands/queue.js';
 import { commands as settingsCommands } from './commands/settings.js';
 import { commands as infoCommands, setHelpRegistry } from './commands/info.js';
 import { commands as playlistCommands } from './commands/playlists.js';
+import { commands as wrappedCommands, runAutopost } from './commands/wrapped.js';
+import { flush as flushStats } from './storage/stats.js';
 
 if (!config.token) {
   console.error('\n❌ DISCORD_TOKEN is missing. Copy .env.example to .env and paste your bot token in it.\n');
@@ -18,7 +20,7 @@ if (!config.token) {
 }
 
 const registry = new Collection();
-for (const cmd of [...playbackCommands, ...queueCommands, ...settingsCommands, ...playlistCommands, ...infoCommands]) {
+for (const cmd of [...playbackCommands, ...queueCommands, ...settingsCommands, ...playlistCommands, ...wrappedCommands, ...infoCommands]) {
   registry.set(cmd.data.name, cmd);
 }
 setHelpRegistry(registry);
@@ -67,6 +69,10 @@ client.once(Events.ClientReady, async (c) => {
     log.error('Failed to register slash commands:', err);
   }
 
+  // Monthly Wrapped auto-post: check now (the PC may have been asleep on the 1st) and every hour.
+  runAutopost(c).catch((err) => log.warn(`Wrapped auto-post: ${err.message}`));
+  setInterval(() => runAutopost(c).catch(() => {}), 60 * 60 * 1000).unref();
+
   const invite = `https://discord.com/oauth2/authorize?client_id=${c.user.id}&scope=bot+applications.commands&permissions=3230720`;
   log.info(`Invite link: ${invite}`);
 });
@@ -113,6 +119,11 @@ process.on('uncaughtException', (err) => log.error('Uncaught exception:', err));
 const shutdown = () => {
   log.info('Shutting down…');
   manager.destroyAll();
+  try {
+    flushStats();
+  } catch {
+    /* best effort */
+  }
   client.destroy().finally(() => process.exit(0));
 };
 process.on('SIGINT', shutdown);

@@ -18,10 +18,12 @@ import { getStream, hasFreshStream, resolveUrl, search, waitUntilAvailable } fro
 import { AUTOPLAY_REQUESTER, cloneTrack } from './track.js';
 import { errorEmbed, infoEmbed, nowPlayingPayload } from '../ui/embeds.js';
 import { LYRIC_LOOKAHEAD, findLyrics, lyricIndexAt } from './lyrics.js';
+import { addListening, recordPlay } from '../storage/stats.js';
 
 export const LoopMode = Object.freeze({ OFF: 'off', TRACK: 'track', QUEUE: 'queue' });
 
 const MAX_STREAM_RETRIES = 3;
+const STATS_TICK_SEC = 5;
 
 /** One instance per server: owns the queue, voice connection and audio pipeline. */
 export class GuildPlayer {
@@ -61,6 +63,10 @@ export class GuildPlayer {
       if (this.current && !this.paused && this.npMessage) this.refreshNowPlaying();
     }, config.panelUpdateSec * 1000);
     this.ticker.unref?.();
+
+    // Listening stats for /wrapped: credit music time to whoever is in the channel every few seconds.
+    this.statsTicker = setInterval(() => this.#statsTick(), STATS_TICK_SEC * 1000);
+    this.statsTicker.unref?.();
 
     // Live synced lyrics shown in the panel.
     this.liveLyrics = false;
@@ -179,6 +185,7 @@ export class GuildPlayer {
   async advance({ skipped = false } = {}) {
     const prev = this.current;
     if (prev) {
+      this.#recordPlay(prev, { skipped });
       if (this.loop === LoopMode.TRACK && !skipped) return this.play(prev, { announce: false });
       this.#pushHistory(prev);
       if (this.loop === LoopMode.QUEUE) this.queue.push(cloneTrack(prev));
@@ -308,12 +315,16 @@ export class GuildPlayer {
     const prev = this.history.pop();
     if (!prev) return false;
     if (this.loop === LoopMode.QUEUE && this.queue.at(-1)?.id === prev.id) this.queue.pop();
-    if (this.current) this.queue.unshift(cloneTrack(this.current));
+    if (this.current) {
+      this.#recordPlay(this.current, { skipped: true });
+      this.queue.unshift(cloneTrack(this.current));
+    }
     await this.play(cloneTrack(prev));
     return true;
   }
 
   stop(text = '⏹️ Music stopped. Use `/play` to start again.') {
+    if (this.current) this.#recordPlay(this.current);
     this.queue = [];
     this.current = null;
     this.token++;
@@ -565,6 +576,32 @@ export class GuildPlayer {
     this.advance();
   }
 
+  // ─────────────────────────── stats (/wrapped) ───────────────────────────
+
+  #statsTick() {
+    if (!this.current || this.audioPlayer.state.status !== AudioPlayerStatus.Playing) return;
+    this.current._listened = (this.current._listened ?? 0) + STATS_TICK_SEC;
+    const channel = this.guild.members.me?.voice?.channel;
+    const listeners = channel ? [...channel.members.filter((m) => !m.user.bot).keys()] : [];
+    try {
+      addListening(this.guild.id, listeners, STATS_TICK_SEC);
+    } catch (err) {
+      log.debug(`stats tick failed: ${err.message}`);
+    }
+  }
+
+  /** Called whenever a track is left (finished, skipped, stopped); resets its listen counter. */
+  #recordPlay(track, { skipped = false } = {}) {
+    const listened = track._listened ?? 0;
+    track._listened = 0;
+    if (!listened) return;
+    try {
+      recordPlay(this.guild.id, track, listened, { skipped });
+    } catch (err) {
+      log.debug(`recordPlay failed: ${err.message}`);
+    }
+  }
+
   #pushHistory(track) {
     this.history.push(track);
     if (this.history.length > config.historySize) this.history.shift();
@@ -674,6 +711,8 @@ export class GuildPlayer {
     clearTimeout(this.refreshTimer);
     clearInterval(this.ticker);
     clearInterval(this.lyricsTicker);
+    clearInterval(this.statsTicker);
+    if (this.current) this.#recordPlay(this.current);
     this.queue = [];
     this.current = null;
     this.#stopAudio();

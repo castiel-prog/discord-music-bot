@@ -1,47 +1,28 @@
-// Per-user saved playlists, stored in data/playlists.json.
-// Each user's playlists work in every server the bot is in.
-import fs from 'node:fs';
+// Saved playlists, stored in data/playlists.json.
+// Two kinds of owner:
+//   { kind: 'user',  id: userId }   personal playlists — follow the user to every server
+//   { kind: 'guild', id: guildId }  server playlists — shared by everyone in that server
 import path from 'node:path';
 import { ROOT } from '../config.js';
-import { log } from '../util/logger.js';
+import { loadJson, saveJsonAtomic } from './jsonFile.js';
 
 const FILE = process.env.PLAYLISTS_FILE || path.join(ROOT, 'data', 'playlists.json');
 
-export const LIMITS = { playlistsPerUser: 25, tracksPerPlaylist: 500, nameLength: 50 };
+export const LIMITS = {
+  user: { playlists: 25, tracks: 500 },
+  guild: { playlists: 50, tracks: 1000 },
+  nameLength: 50,
+};
 
 export class PlaylistError extends Error {}
 
-let db = load();
+const db = loadJson(FILE, () => ({ version: 2, users: {}, guilds: {} }), (v) => v && typeof v.users === 'object');
+db.guilds ??= {}; // files from before server playlists existed
 
-function load() {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    if (parsed && typeof parsed.users === 'object') return parsed;
-    throw new Error('unexpected format');
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      // Keep the unreadable file for recovery instead of overwriting it.
-      const backup = `${FILE}.corrupt-${Date.now()}`;
-      try {
-        fs.renameSync(FILE, backup);
-      } catch {
-        /* ignore */
-      }
-      log.error(`playlists.json was unreadable (${err.message}); moved it to ${backup} and started fresh.`);
-    }
-    return { version: 1, users: {} };
-  }
-}
-
-/** Atomic write: write a temp file, then rename over the real one, so a crash can't leave half a file. */
-function persist() {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  const tmp = `${FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
-  fs.renameSync(tmp, FILE);
-}
-
+const persist = () => saveJsonAtomic(FILE, db);
 const keyOf = (name) => name.trim().toLowerCase();
+const limitsFor = (owner) => LIMITS[owner.kind];
+const describeOwner = (owner) => (owner.kind === 'guild' ? 'This server has' : 'You have');
 
 function cleanName(name) {
   const n = (name ?? '').trim().replace(/\s+/g, ' ');
@@ -50,19 +31,24 @@ function cleanName(name) {
   return n;
 }
 
-function userLists(userId, create = false) {
-  if (!db.users[userId] && create) db.users[userId] = {};
-  return db.users[userId] ?? {};
+function container(owner, create = false) {
+  const bucket = owner.kind === 'guild' ? db.guilds : db.users;
+  if (!bucket[owner.id] && create) bucket[owner.id] = {};
+  return bucket[owner.id] ?? {};
 }
 
-function requirePlaylist(userId, name) {
-  const pl = userLists(userId)[keyOf(name)];
-  if (!pl) throw new PlaylistError(`You don't have a playlist called **${name.trim()}**. See \`/playlist list\`.`);
+function requirePlaylist(owner, name) {
+  const pl = container(owner)[keyOf(name)];
+  if (!pl) {
+    const who = owner.kind === 'guild' ? "This server doesn't" : "You don't";
+    const list = owner.kind === 'guild' ? '/serverplaylist list' : '/playlist list';
+    throw new PlaylistError(`${who} have a playlist called **${name.trim()}**. See \`${list}\`.`);
+  }
   return pl;
 }
 
 /** Only the fields needed to play the song again later. */
-export function serializeTrack(t) {
+export function serializeTrack(t, addedBy = null) {
   return {
     title: t.title,
     author: t.author ?? null,
@@ -75,6 +61,7 @@ export function serializeTrack(t) {
     ytId: t.ytId ?? null,
     // Spotify songs not matched on YouTube yet keep their search text.
     query: t.url ? null : t.query ?? null,
+    addedBy: addedBy ?? t.addedBy ?? null,
   };
 }
 
@@ -101,62 +88,71 @@ const summarize = (pl) => ({
   name: pl.name,
   count: pl.tracks.length,
   duration: pl.tracks.reduce((sum, t) => sum + (t.duration || 0), 0),
+  createdBy: pl.createdBy ?? null,
   createdAt: pl.createdAt,
   updatedAt: pl.updatedAt,
 });
 
-export function listPlaylists(userId) {
-  return Object.values(userLists(userId))
+export function listPlaylists(owner) {
+  return Object.values(container(owner))
     .map(summarize)
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export function getPlaylist(userId, name) {
-  const pl = requirePlaylist(userId, name);
+export function getPlaylist(owner, name) {
+  const pl = requirePlaylist(owner, name);
   return { ...summarize(pl), tracks: pl.tracks };
 }
 
 /** Create (or with overwrite, replace) a playlist from tracks. */
-export function savePlaylist(userId, name, tracks, { overwrite = false } = {}) {
+export function savePlaylist(owner, name, tracks, { overwrite = false, by = null } = {}) {
   const clean = cleanName(name);
-  const lists = userLists(userId, true);
+  const lists = container(owner, true);
+  const limits = limitsFor(owner);
   const existing = lists[keyOf(clean)];
   if (existing && !overwrite) {
-    throw new PlaylistError(`You already have **${existing.name}**. Use \`overwrite: True\` to replace it, or \`/playlist add\` to add to it.`);
+    throw new PlaylistError(`${describeOwner(owner)} a playlist called **${existing.name}** already. Use \`overwrite: True\` to replace it, or \`add\` to add to it.`);
   }
-  if (!existing && Object.keys(lists).length >= LIMITS.playlistsPerUser) {
-    throw new PlaylistError(`You can have up to ${LIMITS.playlistsPerUser} playlists. Delete one first.`);
+  if (!existing && Object.keys(lists).length >= limits.playlists) {
+    throw new PlaylistError(`${describeOwner(owner)} the maximum of ${limits.playlists} playlists. Delete one first.`);
   }
-  const kept = tracks.slice(0, LIMITS.tracksPerPlaylist).map(serializeTrack);
+  const kept = tracks.slice(0, limits.tracks).map((t) => serializeTrack(t, by));
   const now = Date.now();
-  lists[keyOf(clean)] = { name: clean, tracks: kept, createdAt: existing?.createdAt ?? now, updatedAt: now };
+  lists[keyOf(clean)] = {
+    name: clean,
+    tracks: kept,
+    createdBy: existing?.createdBy ?? by,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+  };
   persist();
   return { name: clean, saved: kept.length, dropped: tracks.length - kept.length, replaced: !!existing };
 }
 
 /** Add tracks to a playlist, creating it if needed. */
-export function addToPlaylist(userId, name, tracks) {
+export function addToPlaylist(owner, name, tracks, { by = null } = {}) {
   const clean = cleanName(name);
-  const lists = userLists(userId, true);
+  const lists = container(owner, true);
+  const limits = limitsFor(owner);
   let pl = lists[keyOf(clean)];
   const created = !pl;
   if (created) {
-    if (Object.keys(lists).length >= LIMITS.playlistsPerUser) {
-      throw new PlaylistError(`You can have up to ${LIMITS.playlistsPerUser} playlists. Delete one first.`);
+    if (Object.keys(lists).length >= limits.playlists) {
+      throw new PlaylistError(`${describeOwner(owner)} the maximum of ${limits.playlists} playlists. Delete one first.`);
     }
-    pl = lists[keyOf(clean)] = { name: clean, tracks: [], createdAt: Date.now(), updatedAt: Date.now() };
+    pl = lists[keyOf(clean)] = { name: clean, tracks: [], createdBy: by, createdAt: Date.now(), updatedAt: Date.now() };
   }
-  const room = LIMITS.tracksPerPlaylist - pl.tracks.length;
-  if (room <= 0) throw new PlaylistError(`**${pl.name}** is full (${LIMITS.tracksPerPlaylist} songs).`);
-  const kept = tracks.slice(0, room).map(serializeTrack);
+  const room = limits.tracks - pl.tracks.length;
+  if (room <= 0) throw new PlaylistError(`**${pl.name}** is full (${limits.tracks} songs).`);
+  const kept = tracks.slice(0, room).map((t) => serializeTrack(t, by));
   pl.tracks.push(...kept);
   pl.updatedAt = Date.now();
   persist();
   return { name: pl.name, added: kept.length, dropped: tracks.length - kept.length, total: pl.tracks.length, created };
 }
 
-export function removeFromPlaylist(userId, name, position) {
-  const pl = requirePlaylist(userId, name);
+export function removeFromPlaylist(owner, name, position) {
+  const pl = requirePlaylist(owner, name);
   if (position < 1 || position > pl.tracks.length) {
     throw new PlaylistError(`**${pl.name}** only has ${pl.tracks.length} song${pl.tracks.length === 1 ? '' : 's'}.`);
   }
@@ -166,16 +162,17 @@ export function removeFromPlaylist(userId, name, position) {
   return { name: pl.name, removed, total: pl.tracks.length };
 }
 
-export function deletePlaylist(userId, name) {
-  const pl = requirePlaylist(userId, name);
-  delete userLists(userId)[keyOf(name)];
-  if (!Object.keys(userLists(userId)).length) delete db.users[userId];
+export function deletePlaylist(owner, name) {
+  const pl = requirePlaylist(owner, name);
+  const lists = container(owner);
+  delete lists[keyOf(name)];
+  if (!Object.keys(lists).length) delete (owner.kind === 'guild' ? db.guilds : db.users)[owner.id];
   persist();
   return { name: pl.name, count: pl.tracks.length };
 }
 
-/** For autocomplete: the user's playlist names matching what they've typed. */
-export function searchNames(userId, typed) {
+/** For autocomplete: playlist names matching what's been typed. */
+export function searchNames(owner, typed) {
   const q = (typed ?? '').trim().toLowerCase();
-  return listPlaylists(userId).filter((p) => !q || p.name.toLowerCase().includes(q));
+  return listPlaylists(owner).filter((p) => !q || p.name.toLowerCase().includes(q));
 }

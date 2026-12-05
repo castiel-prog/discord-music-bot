@@ -1,5 +1,6 @@
 // End-to-end check of everything except Discord itself:
 // search, links, playlists, Spotify, SoundCloud, autoplay mix, lyrics, and actual audio decoding through ffmpeg.
+import './test-env.js'; // must be first: keeps test data out of the real data/ folder
 import { spawn } from 'node:child_process';
 import { prepareBinaries, FFMPEG_PATH } from '../src/music/binaries.js';
 import { resolveQuery, suggest } from '../src/music/resolver.js';
@@ -145,33 +146,89 @@ await check('LRC parsing (multi-stamp lines, sorting)', async () => {
   if (got !== '1.5:a,5:b,10:a') throw new Error(got);
 });
 
-await check('Playlist storage (save/add/remove/delete, survives reload)', async () => {
-  const fs = await import('node:fs');
-  const os = await import('node:os');
-  const path = await import('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mbot-'));
-  process.env.PLAYLISTS_FILE = path.join(dir, 'playlists.json');
+await check('Playlist storage: personal + server, survives reload', async () => {
   const store = await import(`../src/storage/playlists.js?t=${Date.now()}`);
+  const me = { kind: 'user', id: 'u1' };
+  const server = { kind: 'guild', id: 'g1' };
   const spotifyLazy = { title: 'Artist - Song', author: 'Artist', url: null, displayUrl: 'https://open.spotify.com/track/x', query: 'Artist Song audio', source: 'spotify', duration: 200 };
-  store.savePlaylist('u1', 'Road Trip', [ytTrack, spotifyLazy]);
+  store.savePlaylist(me, 'Road Trip', [ytTrack, spotifyLazy], { by: 'u1' });
   let threw = false;
-  try { store.savePlaylist('u1', 'road trip', [ytTrack]); } catch (e) { threw = e instanceof store.PlaylistError; }
+  try { store.savePlaylist(me, 'road trip', [ytTrack]); } catch (e) { threw = e instanceof store.PlaylistError; }
   if (!threw) throw new Error('duplicate name (case-insensitive) was allowed');
-  const add = store.addToPlaylist('u1', 'Road Trip', [ytTrack]);
+  const add = store.addToPlaylist(me, 'Road Trip', [ytTrack], { by: 'u1' });
   if (add.total !== 3 || add.created) throw new Error(`add → ${JSON.stringify(add)}`);
-  store.removeFromPlaylist('u1', 'ROAD TRIP', 3);
-  // Reload from disk in a fresh module instance.
-  const store2 = await import(`../src/storage/playlists.js?t=${Date.now() + 1}`);
-  const pl = store2.getPlaylist('u1', 'road trip');
+  store.removeFromPlaylist(me, 'ROAD TRIP', 3);
+
+  // A server playlist with the same name is separate, and remembers who created it / added each song.
+  store.addToPlaylist(server, 'Road Trip', [ytTrack], { by: 'friendA' });
+  store.addToPlaylist(server, 'Road Trip', [spotifyLazy], { by: 'friendB' });
+
+  const store2 = await import(`../src/storage/playlists.js?t=${Date.now() + 1}`); // fresh load from disk
+  const pl = store2.getPlaylist(me, 'road trip');
   const tracks = pl.tracks.map((t) => store2.deserializeTrack(t, { id: '9', name: 'x' }));
   if (tracks.length !== 2 || tracks[0].url !== ytTrack.url || tracks[1].query !== 'Artist Song audio' || tracks[1].url) {
     throw new Error('round trip mismatch');
   }
-  if (store2.listPlaylists('u2').length) throw new Error('playlists leaked to another user');
-  store2.deletePlaylist('u1', 'Road Trip');
-  if (store2.listPlaylists('u1').length) throw new Error('delete failed');
-  fs.rmSync(dir, { recursive: true, force: true });
-  return `"${pl.name}": ${pl.count} songs, ${formatTime(pl.duration)} — Spotify lazy track kept its search text`;
+  const spl = store2.getPlaylist(server, 'road trip');
+  if (spl.count !== 2 || spl.createdBy !== 'friendA' || spl.tracks[1].addedBy !== 'friendB') throw new Error('server playlist metadata wrong');
+  if (store2.listPlaylists({ kind: 'user', id: 'u2' }).length) throw new Error('playlists leaked to another user');
+  if (store2.listPlaylists({ kind: 'guild', id: 'g2' }).length) throw new Error('playlists leaked to another server');
+  store2.deletePlaylist(me, 'Road Trip');
+  if (store2.listPlaylists(me).length || !store2.listPlaylists(server).length) throw new Error('delete hit the wrong owner');
+  return `personal "${pl.name}" ${pl.count} songs; server copy by friendA with friendB's song`;
+});
+
+await check('Wrapped stats: plays, skips, listeners, top lists', async () => {
+  const stats = await import('../src/storage/stats.js');
+  const g = 'guild-test';
+  const at = new Date(2026, 10, 14, 21, 30); // Nov 14, 9:30 PM
+  const song = (title, author, ytId, duration = 200) => ({ title, author, ytId, duration, url: `https://youtu.be/${ytId}`, source: 'youtube' });
+  const a = { ...song('Queen - Bohemian Rhapsody', 'Queen Official', 'a1', 355), requester: { id: 'alice' } };
+  const b = { ...song('Daft Punk - One More Time', 'Daft Punk', 'b1', 320), requester: { id: 'bob' } };
+  const auto = { ...song('Queen - Under Pressure', 'Queen Official', 'c1', 248), requester: { id: null, name: 'Autoplay' } };
+  stats.recordPlay(g, a, 300, { at });
+  stats.recordPlay(g, a, 355, { at });
+  stats.recordPlay(g, b, 40, { at, skipped: true }); // 40s of 320 → a play AND a skip
+  stats.recordPlay(g, auto, 248, { at });
+  if (stats.recordPlay(g, b, 10, { at })) throw new Error('10 seconds should not count as a play');
+  stats.addListening(g, ['alice', 'bob'], 600, at);
+  stats.addListening(g, ['alice'], 900, at);
+
+  const s = stats.summarize(g, ['2026-11']);
+  const problems = [];
+  if (s.plays !== 4) problems.push(`plays ${s.plays}`);
+  if (s.skips !== 1) problems.push(`skips ${s.skips}`);
+  if (s.topTracks[0].title !== a.title || s.topTracks[0].plays !== 2) problems.push('top track');
+  if (s.topArtists[0].name !== 'Queen' || s.topArtists[0].plays !== 3) problems.push(`top artist ${s.topArtists[0]?.name}`);
+  if (s.topListeners[0].id !== 'alice' || s.topListeners[0].listen !== 1500) problems.push('top listener');
+  if (s.topDjs[0].id !== 'alice' || s.topDjs[0].requested !== 2 || s.topDjs.some((d) => d.id === null)) problems.push('DJs');
+  if (s.mostSkipped?.title !== b.title) problems.push('most skipped');
+  if (s.peakHour !== 21 || s.busiestDay?.[0] !== '2026-11-14') problems.push('peak/busiest');
+  if (problems.length) throw new Error(problems.join(', '));
+
+  // Render both cards and check Discord limits.
+  const { serverWrappedEmbed, userWrappedEmbed, periodLabel } = await import('../src/ui/wrapped.js');
+  const fakeGuild = { name: 'Test Server', iconURL: () => null };
+  const fakeUser = { id: 'alice', displayName: 'Alice', displayAvatarURL: () => 'https://cdn.discordapp.com/embed/avatars/0.png', toString: () => '<@alice>' };
+  for (const e of [serverWrappedEmbed(fakeGuild, s, periodLabel('last', ['2026-11'])), userWrappedEmbed(fakeGuild, s, fakeUser, 'All time')]) {
+    const j = e.toJSON();
+    if ((j.description?.length ?? 0) > 4096 || j.fields?.some((f) => f.value.length > 1024)) throw new Error('embed over limits');
+  }
+  const card = serverWrappedEmbed(fakeGuild, s, periodLabel('last', ['2026-11'])).toJSON();
+  return `${card.title} — ${card.description.replace(/\*/g, '')}`;
+});
+
+await check('Help card fits Discord limits', async () => {
+  const { Collection } = await import('discord.js');
+  const { buildHelp } = await import('../src/commands/info.js');
+  const registry = new Collection();
+  for (const f of ['playback', 'queue', 'settings', 'playlists', 'wrapped', 'info']) {
+    for (const c of (await import(`../src/commands/${f}.js`)).commands) registry.set(c.data.name, c);
+  }
+  const j = buildHelp(registry).toJSON();
+  const total = JSON.stringify(j).length;
+  for (const f of j.fields) if (f.value.length > 1024) throw new Error(`"${f.name}" is ${f.value.length} chars`);
+  return `${registry.size} commands, ${j.fields.length} sections, ~${total} chars`;
 });
 
 console.log(failures ? `\n${failures} check(s) failed.` : '\nAll checks passed.');
