@@ -15,6 +15,7 @@ id_ed25519*
 
 # Runtime data (saved playlists contain Discord user IDs) and logs
 data/
+logs/
 *.log
 
 # OS / editor clutter

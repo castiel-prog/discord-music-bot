@@ -87,8 +87,39 @@ npm run playertest   # drives the real player: seek, filters, pause, loop, previ
 
 ## Hosting 24/7
 
-It's a plain Node process: keep it running with `pm2` (`npm i -g pm2 && pm2 start src/index.js --name music-bot`),
-a Windows scheduled task, or any VPS. On Linux the correct yt-dlp build downloads automatically.
+> Home internet is the most reliable for YouTube. Cloud/datacenter IPs often get
+> "Sign in to confirm you're not a bot" and need `YTDLP_COOKIES`.
+
+### On a Windows PC (starts at boot, hidden, auto-restarts)
+
+Run once from an **Administrator** PowerShell in the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows-task.ps1 install
+```
+
+The bot then starts with Windows, even before anyone logs in. It runs with no window, and a watchdog
+(`scripts/run-forever.js`) restarts it if it crashes. Logs go to `logs/bot.log`. Make sure the PC doesn't
+go to sleep (Settings → System → Power → Sleep: *Never* when plugged in).
+
+```powershell
+.\deploy\windows-task.ps1 status     # running? + recent log
+.\deploy\windows-task.ps1 restart    # after editing .env or updating the code
+.\deploy\windows-task.ps1 logs       # follow the log live
+.\deploy\windows-task.ps1 uninstall
+```
+
+### On a Linux server (Ubuntu)
+
+Copy your `.env` to `~/discord-music-bot.env` on the server, then:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/<you>/<repo>/main/deploy/setup-server.sh
+bash setup-server.sh https://github.com/<you>/<repo>.git
+```
+
+This installs Node 22 and runs the bot as a locked-down systemd service that starts on boot and restarts
+if it crashes. Update later with `bash /opt/discord-music-bot/deploy/update.sh`.
 
 ## Notes
 

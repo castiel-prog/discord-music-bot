@@ -110,6 +110,18 @@ const shutdown = () => {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
+// When run by the watchdog, exit if it dies (Windows doesn't kill child processes with their parent).
+if (process.env.SUPERVISOR_PID) {
+  const parent = Number(process.env.SUPERVISOR_PID);
+  setInterval(() => {
+    try {
+      process.kill(parent, 0);
+    } catch {
+      shutdown();
+    }
+  }, 5000).unref();
+}
+
 // Keep yt-dlp fresh while running (YouTube changes frequently).
 setInterval(() => updateYtDlp().catch(() => {}), 12 * 60 * 60 * 1000).unref();
 
