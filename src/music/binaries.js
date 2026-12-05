@@ -15,7 +15,11 @@ const releaseName = RELEASE_NAMES[process.platform] ?? 'yt-dlp';
 const managedPath = path.join(ROOT, 'bin', process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 
 export const YTDLP_PATH = process.env.YTDLP_PATH?.trim() || managedPath;
-export const FFMPEG_PATH = process.env.FFMPEG_PATH?.trim() || ffmpegStatic;
+// On Linux, prefer the distro's ffmpeg: the static Linux build from ffmpeg-static segfaults when it
+// opens network URLs (static glibc can't do DNS lookups), which breaks every stream.
+const SYSTEM_FFMPEG = '/usr/bin/ffmpeg';
+const preferSystem = process.platform === 'linux' && fs.existsSync(SYSTEM_FFMPEG);
+export const FFMPEG_PATH = process.env.FFMPEG_PATH?.trim() || (preferSystem ? SYSTEM_FFMPEG : ffmpegStatic);
 
 /** Extra yt-dlp args detected at startup (e.g. letting it use Node for YouTube's JS challenges). */
 export const ytdlpRuntimeArgs = [];

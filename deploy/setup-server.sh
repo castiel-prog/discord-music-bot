@@ -11,7 +11,7 @@ ENV_SRC="$HOME/discord-music-bot.env"
 
 echo "==> Installing system packages"
 sudo apt-get update -y
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y git curl ca-certificates unattended-upgrades
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y git curl ca-certificates unattended-upgrades ffmpeg
 
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 22 ]; then
   echo "==> Installing Node.js 22"
