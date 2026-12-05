@@ -1,0 +1,24 @@
+# Dependencies & downloaded binaries
+node_modules/
+bin/
+
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+cookies*.txt
+*.pem
+*.key
+*.ppk
+id_rsa*
+id_ed25519*
+
+# Runtime data (saved playlists contain Discord user IDs) and logs
+data/
+*.log
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
