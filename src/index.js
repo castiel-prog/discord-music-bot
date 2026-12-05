@@ -54,6 +54,14 @@ client.once(Events.ClientReady, async (c) => {
       const body = registry.map((cmd) => cmd.data.toJSON());
       await c.application.commands.set(body);
       log.info(`Registered ${body.length} global slash commands (may take a few minutes to show up).`);
+      // Remove leftover server-only commands (from an earlier GUILD_ID setup) so nothing shows twice.
+      for (const guild of c.guilds.cache.values()) {
+        const leftovers = await guild.commands.fetch().catch(() => null);
+        if (leftovers?.size) {
+          await guild.commands.set([]);
+          log.info(`Removed ${leftovers.size} old server-only commands from "${guild.name}".`);
+        }
+      }
     }
   } catch (err) {
     log.error('Failed to register slash commands:', err);
