@@ -10,9 +10,11 @@ const RULES = [
   { name: 'Private key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
   { name: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/ },
   { name: 'Google API key', re: /\bAIza[0-9A-Za-z_-]{35}\b/ },
+  { name: 'Anthropic API key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}/ },
+  { name: 'DigitalOcean token', re: /\bdop_v1_[0-9a-f]{40,}\b/ },
   { name: 'YouTube/Google session cookie', re: /\b(?:__Secure-[13]PSID|SAPISID|LOGIN_INFO)\b\s+\S{20,}/ },
   { name: 'Email address', re: /[A-Za-z0-9._%+-]+@(?!users\.noreply\.github\.com)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/ },
-  { name: 'Filled-in secret in env file', re: /^(?:DISCORD_TOKEN|YTDLP_COOKIES)=\S+/m },
+  { name: 'Filled-in secret in env file', re: /^(?:DISCORD_TOKEN|YTDLP_COOKIES|ANTHROPIC_API_KEY)=\S+/m },
 ];
 const FORBIDDEN_FILES = [/(^|\/)\.env$/, /(^|\/)\.env\.(?!example$)/, /cookies.*\.txt$/i, /\.(pem|key|ppk)$/i, /(^|\/)id_(rsa|ed25519)/];
 // Text that looks like a match but is safe (examples in docs, npm metadata).

@@ -6,9 +6,10 @@ direct audio links and 1000+ other sites (anything [yt-dlp](https://github.com/y
 ## Features
 
 - **Play anything**: song names (with live search suggestions as you type), links, playlists, albums, Spotify playlists, YouTube Mixes, live streams
+- **`/suggest` DJ chat**: describe what you want ("80s thrash like Slayer", "chill lofi", then "heavier") and it queues songs. With `ANTHROPIC_API_KEY` in `.env`, Claude picks the songs, replies like a friend who knows music and remembers your last few requests. Without a key it builds a free YouTube radio from your request.
 - **Full controls**: play, pause, resume, skip (or skip N), previous, replay, seek (`1:30`, `+15`, `-10`), stop, join, leave
 - **Queue management**: paginated queue, jump, remove, move, shuffle, clear, remove duplicates, history, "play next"
-- **Live player panel**: one message per session, edited in place (no new post per song). Shows the current song, a progress bar that updates every 15s, the next 5 songs, settings, and buttons for ⏮️ ⏯️ ⏭️ ⏹️ 🔁 🔀 🔉 🔊 ♾️ 📜. It moves itself to the bottom when chat buries it; `/nowplaying` brings it down on demand.
+- **Live player panel**: one message per session, edited in place (no new post per song). Shows the current song, a progress bar that updates every 15s, the next 5 songs, settings, and buttons for ⏮️ ⏯️ ⏭️ ⏹️ 🔁 🔀 🔉 🔊 ♾️ 📜. When a new song starts it moves to the bottom of the chat (if anything was posted below it), so it's always easy to find; mid-song it moves down once chat buries it. `/nowplaying` brings it down on demand.
 - **Low clutter**: confirmations like "Paused" or "Volume 80%" are only visible to whoever used the command, and error notices delete themselves (`QUIET_REPLIES=false` to make them public)
 - **14 stackable audio filters**: bass boost, super bass, nightcore, vaporwave, slowed + reverb, sped up, 8D, karaoke, treble, vibrato, tremolo, echo, normalizer, mono. They apply live and keep your position in the song.
 - **Loop**: off, current song, or whole queue
