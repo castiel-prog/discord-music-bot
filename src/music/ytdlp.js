@@ -23,8 +23,37 @@ function cleanError(stderr) {
     .slice(0, 300);
 }
 
-/** Run yt-dlp and parse its single JSON document from stdout. */
-export function runJson(args, { timeoutMs = 45_000 } = {}) {
+// Errors that another YouTube client can't fix: don't waste a second attempt on them.
+const FINAL_ERRORS = /unavailable|private video|removed|confirm you|copyright|not exist|unsupported url|no video results/i;
+
+/**
+ * Run yt-dlp and parse its single JSON document from stdout. Tries the faster YouTube client first
+ * (config.ytPlayerClient) and falls back to yt-dlp's default if that fails.
+ */
+export async function runJson(args, opts = {}) {
+  if (!config.ytPlayerClient) return runJsonOnce(args, opts);
+  try {
+    const res = await runJsonOnce(['--extractor-args', `youtube:player_client=${config.ytPlayerClient}`, ...args], opts);
+    if (!lacksAudio(res, args)) return res;
+    log.debug(`yt-dlp: ${config.ytPlayerClient} client returned nothing, retrying with the default client`);
+  } catch (err) {
+    if (FINAL_ERRORS.test(err.message) || err.message.startsWith('Could not start')) throw err;
+    log.debug(`yt-dlp: ${config.ytPlayerClient} client failed (${err.message}), retrying with the default client`);
+  }
+  const res = await runJsonOnce(args, opts);
+  if (!res) throw new Error('No playable audio found.');
+  return res;
+}
+
+/** A "successful" result that still has no playable audio (e.g. the client offered no audio formats). */
+function lacksAudio(res, args) {
+  if (!res) return true;
+  const entries = res._type === 'playlist' || Array.isArray(res.entries) ? (res.entries ?? []).filter(Boolean) : null;
+  if (entries) return !entries.length || (!args.includes('--flat-playlist') && !entries[0].url);
+  return !res.url;
+}
+
+function runJsonOnce(args,{ timeoutMs = 45_000 } = {}) {
   return new Promise((resolve, reject) => {
     const fullArgs = [...baseArgs(), ...args];
     log.debug('yt-dlp', fullArgs.join(' '));

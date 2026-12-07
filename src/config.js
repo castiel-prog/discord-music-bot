@@ -39,6 +39,9 @@ export const config = {
 
   // Optional Netscape cookies.txt for YouTube (age-restricted videos / "confirm you're not a bot").
   ytdlpCookies: process.env.YTDLP_COOKIES?.trim() || null,
+  // YouTube player client to try first. "tv_downgraded" needs one JS challenge instead of two, making
+  // lookups ~3-5 s faster on slow CPUs. Falls back to yt-dlp's default automatically. "default" = off.
+  ytPlayerClient: (process.env.YT_PLAYER_CLIENT?.trim() || 'tv_downgraded').replace(/^default$/, ''),
   // Set to "false" to skip the yt-dlp self-update on startup.
   ytdlpAutoUpdate: process.env.YTDLP_AUTO_UPDATE !== 'false',
 
