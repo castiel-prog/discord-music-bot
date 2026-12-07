@@ -16,6 +16,7 @@ direct audio links and 1000+ other sites (anything [yt-dlp](https://github.com/y
 - **Lyrics** for the current song or any song (via LRCLIB, no key needed)
 - **Live synced lyrics** on the player panel (🎤 button or `/lyrics live:true`): previous, **current** and next line in time with the music. They follow seeks, pauses and speed filters.
 - **Saved playlists** per user that work in every server: `/playlist save | load | add | list | view | remove | delete` (25 playlists × 500 songs each, stored in `data/playlists.json`)
+- **❤️ Like** and **➕ Add to playlist** buttons on the player panel: one click saves the current song to your personal *Liked Songs*. ➕ opens a picker of your playlists and the server's, or makes a new one. Anyone in the server can use them, even outside the voice channel, and the replies are private.
 - **Server playlists** (`/serverplaylist …`): shared by everyone in a server, who can all add and play (50 × 1000). Songs can be removed by whoever added them; the playlist's creator or anyone with Manage Server can delete or overwrite it.
 - **Server Wrapped** (`/wrapped [this/last month | all time] [user]`): total hours, top songs, artists, listeners and DJs, most-skipped song, busiest day and peak hour, plus personal recaps. `/wrapped-autopost #channel` posts last month's recap on the 1st. Stats are stored locally in `data/stats.json`.
 - **Volume** 0–200%, applied instantly
