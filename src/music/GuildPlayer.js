@@ -240,7 +240,7 @@ export class GuildPlayer {
 
     this.lastLyricIndex = -1;
     if (this.liveLyrics && !restart) this.#loadLyrics(track);
-    if (announce) this.#showPanel();
+    if (announce) this.#showPanel({ toBottom: config.panelNewSongToBottom });
     else this.refreshNowPlaying();
     if (!restart) this.#prefetch();
   }
@@ -423,8 +423,9 @@ export class GuildPlayer {
   }
 
   // The "player panel" is one live message per session. It's edited in place when songs change,
-  // the queue changes, or the progress bar moves. It's re-posted at the bottom only when chat has
-  // buried it (PANEL_BUMP_AFTER messages) or the bot is being used from a different channel.
+  // the queue changes, or the progress bar moves. It's re-posted at the bottom when a new song starts
+  // and anything was posted below it (PANEL_NEW_SONG_TO_BOTTOM), when chat buries it mid-song
+  // (PANEL_BUMP_AFTER messages), or when the bot is being used from a different channel.
 
   /** Short-lived message (errors etc.) that deletes itself so it doesn't clutter the channel. */
   async notice(embed, ttlMs = 20_000) {
@@ -437,23 +438,27 @@ export class GuildPlayer {
     return this.panelChain;
   }
 
-  async #isBuried(msg) {
+  /** Whether at least `threshold` messages were posted after the panel (or it's in another channel). */
+  async #isBuried(msg, threshold = config.panelBumpAfter) {
     if (msg.channelId !== this.textChannel?.id) return true;
-    if (!config.panelBumpAfter) return false;
+    if (!threshold) return false;
     try {
-      const after = await this.textChannel.messages.fetch({ after: msg.id, limit: config.panelBumpAfter });
-      return after.size >= config.panelBumpAfter;
+      const after = await this.textChannel.messages.fetch({ after: msg.id, limit: threshold });
+      return after.size >= threshold;
     } catch {
       return false; // no Read Message History permission: just keep editing in place
     }
   }
 
-  /** Show the panel for the current track: edit it in place, or re-post at the bottom if buried. */
-  #showPanel({ forceNew = false } = {}) {
+  /**
+   * Show the panel for the current track: edit it in place, or re-post at the bottom if buried.
+   * `toBottom` (new song) re-posts as soon as any message is below it, so it's always the last message.
+   */
+  #showPanel({ forceNew = false, toBottom = false } = {}) {
     return this.#panelTask(async () => {
       if (this.destroyed || !this.current) return;
       let msg = this.npMessage;
-      if (msg && (forceNew || (await this.#isBuried(msg)))) {
+      if (msg && (forceNew || (await this.#isBuried(msg, toBottom ? 1 : config.panelBumpAfter)))) {
         msg.delete().catch(() => {});
         msg = this.npMessage = null;
       }

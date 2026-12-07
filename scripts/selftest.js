@@ -253,6 +253,54 @@ await check('Panel ❤️ Like and ➕ Add to playlist buttons', async () => {
   }
 });
 
+await check('/suggest with Claude (fake client): lazy songs, dedupe, follow-up memory, refusal', async () => {
+  const s = await import('../src/music/suggest.js');
+  // The output schema must be something the API accepts: plain object/array/string, no unsupported keywords.
+  const schema = JSON.stringify(s._schemaForTests());
+  if (!schema.includes('"songs"') || /minItems|maxItems|"format":"(uri|email)"/.test(schema)) throw new Error(`schema: ${schema}`);
+
+  const calls = [];
+  let next = { reply: 'Thrash time!', songs: [{ artist: 'Slayer', title: 'Raining Blood' }, { artist: 'Metallica', title: 'Battery' }, { artist: 'Slayer', title: 'Raining Blood' }] };
+  s._setClientForTests({
+    beta: { messages: { parse: async (params) => { calls.push(params); return { stop_reason: 'end_turn', parsed_output: next, usage: { input_tokens: 1, output_tokens: 1 } }; } } },
+  });
+  process.env.ANTHROPIC_API_KEY ||= 'test-key'; // only enables the AI path; the fake client never sends it
+  const player = { current: { title: 'Metallica - Battery', author: 'Metallica' }, queue: [], history: [] };
+  const req = { id: 'u1', name: 'tester' };
+  const r1 = await s.suggestSongs({ request: '80s thrash', count: 3, player, requester: req, memoryKey: 'g:u1' });
+  if (!r1.ai || r1.tracks.length !== 1 || r1.tracks[0].title !== 'Slayer - Raining Blood' || !r1.tracks[0].query) {
+    throw new Error(`dedupe/lazy wrong: ${JSON.stringify(r1.tracks.map((t) => t.title))}`);
+  }
+  const p = calls[0];
+  if (p.model !== 'claude-opus-5-5' || p.output_config?.effort !== 'low' || !p.output_config?.format || p.fallbacks !== 'default') throw new Error('request params wrong');
+  if (!p.messages.at(-1).content.includes('Now playing') || !p.messages.at(-1).content.includes('Pick 3 songs')) throw new Error('context missing');
+
+  next = { reply: 'Heavier, got it.', songs: [{ artist: 'Kreator', title: 'Pleasure to Kill' }] };
+  await s.suggestSongs({ request: 'heavier', count: 1, player, requester: req, memoryKey: 'g:u1' });
+  const hist = calls[1].messages;
+  if (hist.length !== 3 || hist[0].role !== 'user' || !hist[1].content.includes('Raining Blood')) throw new Error('follow-up memory missing');
+
+  s._setClientForTests({ beta: { messages: { parse: async () => ({ stop_reason: 'refusal', parsed_output: null, usage: {} }) } } });
+  let refused = false;
+  try { await s.suggestSongs({ request: 'x', count: 1, player: null, requester: req, memoryKey: 'g:u2' }); } catch (e) { refused = e instanceof s.SuggestError; }
+  if (!refused) throw new Error('refusal not handled');
+  if (process.env.ANTHROPIC_API_KEY === 'test-key') delete process.env.ANTHROPIC_API_KEY;
+  return `"${r1.reply}" → ${r1.tracks.map((t) => t.title).join(', ')}; follow-up kept ${hist.length - 1} earlier messages`;
+});
+
+await check('/suggest without an AI key: YouTube radio', async () => {
+  const s = await import('../src/music/suggest.js');
+  const saved = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  try {
+    const r = await s.suggestSongs({ request: 'iron maiden', count: 5, player: null, requester: { id: 'u1', name: 't' }, memoryKey: 'x' });
+    if (r.ai || r.tracks.length < 3) throw new Error(`got ${r.tracks.length} tracks`);
+    return `${r.reply.replace(/\*/g, '')} → ${r.tracks.slice(0, 3).map((t) => t.title).join(' | ')}…`;
+  } finally {
+    if (saved) process.env.ANTHROPIC_API_KEY = saved;
+  }
+});
+
 await check('Wrapped stats: plays, skips, listeners, top lists', async () => {
   const stats = await import('../src/storage/stats.js');
   const g = 'guild-test';

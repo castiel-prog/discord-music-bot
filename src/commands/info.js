@@ -62,7 +62,7 @@ const lyrics = {
 };
 
 const SECTIONS = [
-  ['▶️ Playback', ['play', 'search', 'pause', 'resume', 'skip', 'previous', 'replay', 'seek', 'stop', 'join', 'leave']],
+  ['▶️ Playback', ['play', 'search', 'suggest', 'pause', 'resume', 'skip', 'previous', 'replay', 'seek', 'stop', 'join', 'leave']],
   ['📜 Queue', ['queue', 'nowplaying', 'jump', 'remove', 'move', 'shuffle', 'clear', 'dedupe', 'loop', 'history']],
   ['🎛️ Sound & settings', ['volume', 'filter', 'autoplay', '247']],
   ['💾 Playlists', ['playlist', 'serverplaylist']],

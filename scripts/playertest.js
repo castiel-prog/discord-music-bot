@@ -251,6 +251,21 @@ await step('Buried panel is re-posted at the bottom', async () => {
   if (stats.sent !== 2 || stats.deleted !== 1) throw new Error(`sent ${stats.sent}, deleted ${stats.deleted}`);
 });
 
+await step('New song moves the panel to the bottom if anything was posted below it', async () => {
+  const before = { sent: stats.sent, deleted: stats.deleted };
+  fakeChannel.messages.fetch = async () => new Map([['1', {}]]); // one chat message under the panel
+  await player.play({ ...b, stream: null });
+  await waitFor(playing, 20_000, 'playback');
+  await sleep(500);
+  if (stats.sent !== before.sent + 1 || stats.deleted !== before.deleted + 1) throw new Error(`sent +${stats.sent - before.sent}, deleted +${stats.deleted - before.deleted}`);
+  fakeChannel.messages.fetch = async () => new Map(); // panel is already last: edit in place
+  await player.play({ ...a, stream: null });
+  await waitFor(playing, 20_000, 'playback');
+  await sleep(500);
+  if (stats.sent !== before.sent + 1) throw new Error('re-posted although the panel was already the last message');
+  return 're-posted once, then edited in place';
+});
+
 player.destroy();
 console.log(failures ? `\n${failures} step(s) failed.` : '\nAll player steps passed.');
 process.exit(failures ? 1 : 0);

@@ -34,6 +34,8 @@ export const config = {
   panelQueuePreview: num(process.env.PANEL_QUEUE_PREVIEW, 5), // songs listed under "Up next"
   panelUpdateSec: Math.max(10, num(process.env.PANEL_UPDATE_SECONDS, 15)), // progress bar refresh
   panelBumpAfter: num(process.env.PANEL_BUMP_AFTER, 5), // re-post at bottom once this many messages bury it (0 = never)
+  // When a new song starts, move the panel to the bottom of the chat if anything was posted after it.
+  panelNewSongToBottom: process.env.PANEL_NEW_SONG_TO_BOTTOM !== 'false',
   // Confirmations like "Paused" / "Volume 80%" are only shown to the person who used the command.
   quietReplies: process.env.QUIET_REPLIES !== 'false',
 
@@ -42,6 +44,8 @@ export const config = {
   // YouTube player client to try first. "tv_downgraded" needs one JS challenge instead of two, making
   // lookups ~3-5 s faster on slow CPUs. Falls back to yt-dlp's default automatically. "default" = off.
   ytPlayerClient: (process.env.YT_PLAYER_CLIENT?.trim() || 'tv_downgraded').replace(/^default$/, ''),
+  // /suggest uses Claude when ANTHROPIC_API_KEY is set (otherwise a free YouTube radio).
+  suggestModel: process.env.SUGGEST_MODEL?.trim() || 'claude-opus-5-5',
   // Set to "false" to skip the yt-dlp self-update on startup.
   ytdlpAutoUpdate: process.env.YTDLP_AUTO_UPDATE !== 'false',
 

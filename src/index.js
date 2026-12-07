@@ -12,6 +12,7 @@ import { commands as settingsCommands } from './commands/settings.js';
 import { commands as infoCommands, setHelpRegistry } from './commands/info.js';
 import { commands as playlistCommands } from './commands/playlists.js';
 import { commands as wrappedCommands, runAutopost } from './commands/wrapped.js';
+import { commands as suggestCommands } from './commands/suggest.js';
 import { flush as flushStats } from './storage/stats.js';
 
 if (!config.token) {
@@ -20,7 +21,7 @@ if (!config.token) {
 }
 
 const registry = new Collection();
-for (const cmd of [...playbackCommands, ...queueCommands, ...settingsCommands, ...playlistCommands, ...wrappedCommands, ...infoCommands]) {
+for (const cmd of [...playbackCommands, ...suggestCommands, ...queueCommands, ...settingsCommands, ...playlistCommands, ...wrappedCommands, ...infoCommands]) {
   registry.set(cmd.data.name, cmd);
 }
 setHelpRegistry(registry);
