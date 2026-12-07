@@ -178,6 +178,81 @@ await check('Playlist storage: personal + server, survives reload', async () => 
   return `personal "${pl.name}" ${pl.count} songs; server copy by friendA with friendB's song`;
 });
 
+await check('Panel ❤️ Like and ➕ Add to playlist buttons', async () => {
+  const { manager } = await import('../src/music/manager.js');
+  const { handleComponent } = await import('../src/components.js');
+  const store = await import('../src/storage/playlists.js');
+  const realGet = manager.get;
+  manager.get = (id) => (id === 'g7' ? { current: ytTrack } : undefined);
+
+  const fake = ({ customId, values = [], modal = null, user = 'u7', guild = 'g7' }) => {
+    const out = { replies: [], updates: [], modals: [] };
+    const i = {
+      customId, values, user: { id: user }, guildId: guild, deferred: false, replied: false, out,
+      isButton: () => !modal && !values.length,
+      isStringSelectMenu: () => !modal && values.length > 0,
+      isModalSubmit: () => !!modal,
+      isFromMessage: () => true,
+      isRepliable: () => true,
+      fields: modal && { getTextInputValue: () => modal.name, getStringSelectValues: () => [modal.kind] },
+      reply: async (p) => { i.replied = true; out.replies.push(p); },
+      editReply: async (p) => out.replies.push(p),
+      update: async (p) => out.updates.push(p),
+      showModal: async (m) => out.modals.push(m),
+    };
+    return i;
+  };
+  const text = (p) => p?.embeds?.[0]?.toJSON().description ?? '';
+  const me = { kind: 'user', id: 'u7' };
+  try {
+    // ❤️ toggles the song in and out of "Liked Songs".
+    let i = fake({ customId: 'np:like' });
+    await handleComponent(i);
+    if (!text(i.out.replies[0]).includes('Added') || store.getPlaylist(me, 'liked songs').count !== 1) throw new Error(`like: ${text(i.out.replies[0])}`);
+    i = fake({ customId: 'np:like' });
+    await handleComponent(i);
+    if (!text(i.out.replies[0]).includes('Removed') || store.getPlaylist(me, 'liked songs').count !== 0) throw new Error('unlike failed');
+    await handleComponent(fake({ customId: 'np:like' })); // liked again
+
+    // ➕ shows a picker of the user's playlists; picking one that has the song says so.
+    i = fake({ customId: 'np:addto' });
+    await handleComponent(i);
+    const menu = i.out.replies[0].components[0].toJSON().components[0];
+    const values = menu.options.map((o) => o.value);
+    if (!values.includes('new') || !values.includes('u:Liked Songs')) throw new Error(`picker options: ${values}`);
+    let pick = fake({ customId: menu.custom_id, values: ['u:Liked Songs'] });
+    await handleComponent(pick);
+    if (!text(pick.out.updates[0]).includes('already in')) throw new Error(`dupe: ${text(pick.out.updates[0])}`);
+
+    // Someone else can't use your picker.
+    i = fake({ customId: 'np:addto' });
+    await handleComponent(i);
+    const key = i.out.replies[0].components[0].toJSON().components[0].custom_id.split(':')[2];
+    const other = fake({ customId: `pl:pick:${key}`, values: ['new'], user: 'intruder' });
+    await handleComponent(other);
+    if (!text(other.out.replies[0]).includes('someone else')) throw new Error('picker was usable by another user');
+
+    // "New playlist…" opens a form; submitting it creates a server playlist with the song.
+    pick = fake({ customId: `pl:pick:${key}`, values: ['new'] });
+    await handleComponent(pick);
+    if (pick.out.modals.length !== 1) throw new Error('no form shown');
+    pick.out.modals[0].toJSON(); // valid for Discord
+    const submit = fake({ customId: `pl:new:${key}`, modal: { name: 'Gym Bangers', kind: 'guild' } });
+    await handleComponent(submit);
+    const gym = store.getPlaylist({ kind: 'guild', id: 'g7' }, 'gym bangers');
+    if (!text(submit.out.updates[0]).includes('Created') || gym.count !== 1 || gym.tracks[0].addedBy !== 'u7') throw new Error(`new: ${text(submit.out.updates[0])}`);
+
+    // Nothing playing → friendly error.
+    i = fake({ customId: 'np:like', guild: 'g8' });
+    await handleComponent(i);
+    if (!text(i.out.replies[0]).includes('Nothing is playing')) throw new Error('no error when idle');
+
+    return `liked/unliked, picker had ${values.length} options, created server playlist "${gym.name}"`;
+  } finally {
+    manager.get = realGet;
+  }
+});
+
 await check('Wrapped stats: plays, skips, listeners, top lists', async () => {
   const stats = await import('../src/storage/stats.js');
   const g = 'guild-test';

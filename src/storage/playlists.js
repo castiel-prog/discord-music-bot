@@ -171,6 +171,40 @@ export function deletePlaylist(owner, name) {
   return { name: pl.name, count: pl.tracks.length };
 }
 
+/** Stable identity for duplicate checks (same video/link, or same search text for unmatched Spotify songs). */
+export function trackIdentity(t) {
+  return t.ytId || t.url || t.displayUrl || `q:${(t.query ?? t.title ?? '').trim().toLowerCase()}`;
+}
+
+/** Whether a playlist already contains this song. Missing playlist → false. */
+export function playlistHas(owner, name, track) {
+  const pl = container(owner)[keyOf(name)];
+  if (!pl) return false;
+  const id = trackIdentity(track);
+  return pl.tracks.some((t) => trackIdentity(t) === id);
+}
+
+export const LIKED_NAME = 'Liked Songs';
+
+/**
+ * ❤️ button: add the song to the user's personal "Liked Songs" playlist, or remove it if it's already there.
+ * Returns { liked, total }.
+ */
+export function toggleLiked(userId, track) {
+  const owner = { kind: 'user', id: userId };
+  const pl = container(owner)[keyOf(LIKED_NAME)];
+  const id = trackIdentity(track);
+  const index = pl ? pl.tracks.findIndex((t) => trackIdentity(t) === id) : -1;
+  if (index >= 0) {
+    pl.tracks.splice(index, 1);
+    pl.updatedAt = Date.now();
+    persist();
+    return { liked: false, total: pl.tracks.length };
+  }
+  const res = addToPlaylist(owner, LIKED_NAME, [track], { by: userId });
+  return { liked: true, total: res.total };
+}
+
 /** For autocomplete: playlist names matching what's been typed. */
 export function searchNames(owner, typed) {
   const q = (typed ?? '').trim().toLowerCase();

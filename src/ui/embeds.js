@@ -150,6 +150,9 @@ export function controlRows(player) {
     btn('lyrics', '🎤', player.liveLyrics ? ButtonStyle.Success : ButtonStyle.Secondary).setLabel(
       player.liveLyrics ? 'Live lyrics: on' : 'Live lyrics',
     ),
+    // Personal actions: anyone in the server can use them, even outside the voice channel.
+    btn('like', '❤️').setLabel('Like'),
+    btn('addto', '➕').setLabel('Add to playlist'),
   );
   return [row1, row2, row3];
 }

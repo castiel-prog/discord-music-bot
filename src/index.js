@@ -99,7 +99,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
       await cmd.execute(interaction);
       return;
     }
-    if (interaction.isButton() || interaction.isStringSelectMenu()) {
+    if (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit()) {
       if (!interaction.inCachedGuild()) return;
       await handleComponent(interaction);
     }
